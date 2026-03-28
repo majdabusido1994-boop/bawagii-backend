@@ -1,0 +1,123 @@
+require('dotenv').config();
+const express = require('express');
+const cors = require('cors');
+const http = require('http');
+const path = require('path');
+const helmet = require('helmet');
+const rateLimit = require('express-rate-limit');
+const { Server } = require('socket.io');
+const connectDB = require('./config/db');
+
+const User = require('./models/User');
+
+// Connect to MongoDB and seed admin
+connectDB().then(async () => {
+  try {
+    let admin = await User.findOne({ email: 'abusido94@bawagii.com' });
+    if (admin) {
+      admin.role = 'superadmin';
+      admin.password = 'majd94';
+      await admin.save();
+      console.log('Super admin account updated');
+    } else {
+      await User.create({
+        name: 'abusido94',
+        email: 'abusido94@bawagii.com',
+        password: 'majd94',
+        role: 'superadmin',
+      });
+      console.log('Super admin account created');
+    }
+  } catch (error) {
+    console.log('Admin seed check:', error.message);
+  }
+});
+
+const app = express();
+const server = http.createServer(app);
+
+// Socket.io setup
+const io = new Server(server, {
+  cors: { origin: '*', methods: ['GET', 'POST'] },
+});
+
+app.set('io', io);
+
+// Security middleware
+app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
+
+// Rate limiting
+const limiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 100,
+  message: { message: 'Too many requests, please try again later.' },
+});
+
+const authLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 20,
+  message: { message: 'Too many login attempts, please try again later.' },
+});
+
+app.use('/api/', limiter);
+app.use('/api/auth/login', authLimiter);
+app.use('/api/auth/register', authLimiter);
+
+// CORS
+app.use(cors());
+app.use(express.json({ limit: '10mb' }));
+
+// Trust proxy (for Railway deployments)
+app.set('trust proxy', 1);
+
+// Serve uploaded images
+app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
+
+// Routes
+app.use('/api/auth', require('./routes/auth'));
+app.use('/api/shops', require('./routes/shops'));
+app.use('/api/deals', require('./routes/deals'));
+app.use('/api/orders', require('./routes/orders'));
+app.use('/api/reviews', require('./routes/reviews'));
+app.use('/api/admin', require('./routes/admin'));
+
+// Health check
+app.get('/api/health', (req, res) => {
+  res.json({ status: 'ok', message: 'Bawagii API is running' });
+});
+
+app.get('/', (req, res) => {
+  res.json({ status: 'ok', message: 'Bawagii Food Rescue API', docs: '/api/health' });
+});
+
+// Error handler
+const multer = require('multer');
+app.use((err, req, res, next) => {
+  if (err instanceof multer.MulterError) {
+    if (err.code === 'LIMIT_FILE_SIZE') {
+      return res.status(400).json({ message: 'File too large. Maximum size is 20MB.' });
+    }
+    return res.status(400).json({ message: err.message });
+  }
+  console.error('Server error:', err);
+  res.status(500).json({ message: err.message || 'Internal server error' });
+});
+
+// Socket.io connection handling
+io.on('connection', (socket) => {
+  console.log('User connected:', socket.id);
+
+  socket.on('join', (userId) => {
+    socket.join(userId);
+    console.log(`User ${userId} joined their room`);
+  });
+
+  socket.on('disconnect', () => {
+    console.log('User disconnected:', socket.id);
+  });
+});
+
+const PORT = process.env.PORT || 5001;
+server.listen(PORT, () => {
+  console.log(`Bawagii server running on port ${PORT}`);
+});
