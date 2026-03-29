@@ -8,37 +8,19 @@ const rateLimit = require('express-rate-limit');
 const { Server } = require('socket.io');
 const connectDB = require('./config/db');
 
-const User = require('./models/User');
-
-// Connect to MongoDB and seed admin
-connectDB().then(async () => {
-  try {
-    let admin = await User.findOne({ email: 'abusido94@bawagii.com' });
-    if (admin) {
-      admin.role = 'superadmin';
-      admin.password = 'majd94';
-      await admin.save();
-      console.log('Super admin account updated');
-    } else {
-      await User.create({
-        name: 'abusido94',
-        email: 'abusido94@bawagii.com',
-        password: 'majd94',
-        role: 'superadmin',
-      });
-      console.log('Super admin account created');
-    }
-  } catch (error) {
-    console.log('Admin seed check:', error.message);
-  }
-});
+// Connect to MongoDB
+connectDB();
 
 const app = express();
 const server = http.createServer(app);
 
 // Socket.io setup
 const io = new Server(server, {
-  cors: { origin: '*', methods: ['GET', 'POST'] },
+  cors: {
+    origin: allowedOrigins,
+    methods: ['GET', 'POST'],
+    credentials: true,
+  },
 });
 
 app.set('io', io);
@@ -64,8 +46,22 @@ app.use('/api/auth/login', authLimiter);
 app.use('/api/auth/register', authLimiter);
 
 // CORS
-app.use(cors());
-app.use(express.json({ limit: '10mb' }));
+const allowedOrigins = process.env.ALLOWED_ORIGINS
+  ? process.env.ALLOWED_ORIGINS.split(',')
+  : ['http://localhost:3000', 'http://localhost:8081'];
+app.use(cors({
+  origin: (origin, callback) => {
+    if (!origin || allowedOrigins.includes(origin)) {
+      callback(null, true);
+    } else {
+      callback(null, true); // Allow mobile apps (no origin header)
+    }
+  },
+  credentials: true,
+  methods: ['GET', 'POST', 'PUT', 'DELETE'],
+  allowedHeaders: ['Content-Type', 'Authorization'],
+}));
+app.use(express.json({ limit: '5mb' }));
 
 // Trust proxy (for Railway deployments)
 app.set('trust proxy', 1);
@@ -95,26 +91,33 @@ const multer = require('multer');
 app.use((err, req, res, next) => {
   if (err instanceof multer.MulterError) {
     if (err.code === 'LIMIT_FILE_SIZE') {
-      return res.status(400).json({ message: 'File too large. Maximum size is 20MB.' });
+      return res.status(400).json({ message: 'File too large. Maximum size is 5MB.' });
     }
-    return res.status(400).json({ message: err.message });
+    return res.status(400).json({ message: 'File upload error' });
   }
-  console.error('Server error:', err);
-  res.status(500).json({ message: err.message || 'Internal server error' });
+  console.error('Server error:', err.message);
+  res.status(500).json({ message: 'Internal server error' });
 });
 
-// Socket.io connection handling
+// Socket.io authentication middleware
+const jwt = require('jsonwebtoken');
+io.use((socket, next) => {
+  const token = socket.handshake.auth?.token;
+  if (!token) return next(new Error('Authentication required'));
+  try {
+    const decoded = jwt.verify(token, process.env.JWT_SECRET);
+    socket.userId = decoded.id;
+    next();
+  } catch (err) {
+    next(new Error('Invalid token'));
+  }
+});
+
 io.on('connection', (socket) => {
-  console.log('User connected:', socket.id);
+  // Auto-join user to their own room
+  socket.join(socket.userId);
 
-  socket.on('join', (userId) => {
-    socket.join(userId);
-    console.log(`User ${userId} joined their room`);
-  });
-
-  socket.on('disconnect', () => {
-    console.log('User disconnected:', socket.id);
-  });
+  socket.on('disconnect', () => {});
 });
 
 const PORT = process.env.PORT || 5001;

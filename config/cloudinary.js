@@ -48,7 +48,7 @@ if (process.env.CLOUDINARY_CLOUD_NAME) {
     cb(null, allowed.includes(file.mimetype));
   };
 
-  upload = multer({ storage, fileFilter, limits: { fileSize: 20 * 1024 * 1024 } });
+  upload = multer({ storage, fileFilter, limits: { fileSize: 5 * 1024 * 1024 } });
 }
 
 module.exports = { cloudinary, upload };
