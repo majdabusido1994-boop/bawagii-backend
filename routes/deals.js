@@ -96,7 +96,7 @@ router.post('/', auth, providerOnly, async (req, res) => {
       return res.status(403).json({ message: 'Your shop must be approved before adding deals' });
     }
 
-    const { title, titleAr, description, descriptionAr, category, originalPrice, dealPrice, quantityTotal, pickupStart, pickupEnd, availableDate, isSurpriseBox, tags } = req.body;
+    const { title, titleAr, description, descriptionAr, category, originalPrice, dealPrice, quantityTotal, pickupStart, pickupEnd, availableDate, isSurpriseBox, tags, image } = req.body;
 
     if (!title || !originalPrice || !dealPrice || !quantityTotal) {
       return res.status(400).json({ message: 'Title, original price, deal price, and quantity are required' });
@@ -123,6 +123,7 @@ router.post('/', auth, providerOnly, async (req, res) => {
       availableDate: availableDate || new Date(),
       isSurpriseBox: isSurpriseBox || false,
       tags: tags || [],
+      ...(image ? { image } : {}),
     });
 
     const populated = await deal.populate('shop', 'name nameAr logo area');
