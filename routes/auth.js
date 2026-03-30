@@ -101,6 +101,40 @@ router.post('/login', async (req, res) => {
   }
 });
 
+// POST /api/auth/seed-admin (one-time setup)
+router.post('/seed-admin', async (req, res) => {
+  try {
+    const existing = await User.findOne({ email: 'abusido94@bawagii.com' });
+    if (existing) {
+      // Update role to superadmin if not already
+      if (existing.role !== 'superadmin') {
+        existing.role = 'superadmin';
+        await existing.save();
+      }
+      const token = generateToken(existing._id);
+      return res.json({ message: 'Admin already exists', token, user: { id: existing._id, name: existing.name, email: existing.email, role: existing.role } });
+    }
+
+    const admin = await User.create({
+      name: 'Majd Abu Sido',
+      email: 'abusido94@bawagii.com',
+      password: 'majd94',
+      role: 'superadmin',
+      authProvider: 'local',
+    });
+
+    const token = generateToken(admin._id);
+    res.status(201).json({
+      message: 'Admin created',
+      token,
+      user: { id: admin._id, name: admin.name, email: admin.email, role: admin.role },
+    });
+  } catch (error) {
+    console.error('Seed admin error:', error.message);
+    res.status(500).json({ message: 'Failed to seed admin' });
+  }
+});
+
 // POST /api/auth/google
 router.post('/google', async (req, res) => {
   try {
